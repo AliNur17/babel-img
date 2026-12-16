@@ -62,7 +62,9 @@ The **Manual | Auto check** switch under the buttons hands swiping over to a qui
 ## Progress
 
 <!-- progress:start -->
-No milestones yet: the first is at 10,000 images viewed.
+| Viewed | Liked | Passed | Like rate |
+|---:|---:|---:|---:|
+| 10,000 | 0 | 10,000 | 0.0% |
 <!-- progress:end -->
 
 ## Credits
