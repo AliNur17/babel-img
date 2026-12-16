@@ -1,2 +1,4 @@
-.pio
+build/
+*.exe
+*.obj
 .vscode
