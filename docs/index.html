@@ -127,6 +127,36 @@ function drawTicker() {
   document.getElementById("ticker").setAttribute("aria-label", `${viewed} of ${TOTAL} images viewed, ${liked} liked, like rate ${pct.toFixed(1)}%`);
 }
 
+// README.md's progress section, between these markers, is rebuilt from history
+// at every MILESTONE images viewed (and whenever the folder is picked).
+const MILESTONE = 10000, START = "<!-- progress:start -->", END = "<!-- progress:end -->";
+
+function progressTable(h) {
+  const n = x => x.toLocaleString("en-US");
+  let rows = "", liked = 0;
+  for (let i = 1; i <= h.length; i++) {
+    liked += h[i - 1] === "1";
+    if (i % MILESTONE === 0) rows += `| ${n(i)} | ${n(liked)} | ${n(i - liked)} | ${(100 * liked / i).toFixed(1)}% |\n`;
+  }
+  return rows
+    ? "| Viewed | Liked | Passed | Like rate |\n|---:|---:|---:|---:|\n" + rows
+    : `No milestones yet: the first is at ${n(MILESTONE)} images viewed.\n`;
+}
+console.assert(progressTable("1".repeat(MILESTONE) + "0".repeat(MILESTONE)).endsWith("| 20,000 | 10,000 | 10,000 | 50.0% |\n"), "progress table");
+
+async function writeProgress() {
+  const handle = await folder.getFileHandle("README.md"); // throws NotFoundError outside the repo clone
+  const text = await (await handle.getFile()).text();
+  const a = text.indexOf(START), b = text.indexOf(END);
+  if (a < 0 || b < a) throw new Error("README.md has no progress markers");
+  const nl = text.includes("\r\n") ? "\r\n" : "\n"; // keep the checkout's line endings
+  const updated = text.slice(0, a + START.length) + nl + progressTable(history).replaceAll("\n", nl) + text.slice(b);
+  if (updated === text) return;
+  const file = await handle.createWritable();
+  await file.write(updated);
+  await file.close();
+}
+
 async function writeLikes() {
   const file = await (await folder.getFileHandle("likes.txt", { create: true })).createWritable();
   await file.write(likes.join("\r\n") + "\r\n");
@@ -143,6 +173,7 @@ function vote(liked) {
   localStorage.setItem("history", history);
   localStorage.setItem("imageLikes", JSON.stringify(likes));
   if (liked && folder) writeLikes().catch(e => alert("Could not write likes.txt: " + e.message));
+  if (folder && history.length % MILESTONE === 0) writeProgress().catch(e => alert("Could not update README.md: " + e.message));
   drawTicker();
   next();
 }
@@ -158,6 +189,7 @@ document.getElementById("save").onclick = async () => {
   // shortcut: the folder is forgotten on reload, so pick it again each visit; keep the handle in IndexedDB if that gets tedious
   folder = await showDirectoryPicker({ mode: "readwrite" });
   await writeLikes();
+  await writeProgress().catch(e => alert(`README.md progress won't be updated here (${e.message}). Pick your babel-usb clone for that.`));
   document.getElementById("save").textContent = `Saving to ${folder.name}\\likes.txt`;
 };
 document.getElementById("no").onclick = () => vote(false);

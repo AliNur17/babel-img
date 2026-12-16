@@ -53,6 +53,14 @@ start 'C:\Babel\RH\%7\XD\image.bmp'
 
 The page and `babel.exe` generate byte-identical images from the same path.
 
+Every 10,000 images viewed, the page also rebuilds the progress table below in the chosen folder's `README.md`, so pick your clone of this repo, then commit and push the README to publish it.
+
+## Progress
+
+<!-- progress:start -->
+No milestones yet: the first is at 10,000 images viewed.
+<!-- progress:end -->
+
 ## Credits
 
 Based on the ESP32-S3 USB version of this project, which was loosely built on top of RigoLigoRLC's work on [esp32s3-tusb-mtp](https://github.com/RigoLigoRLC/esp32s3-tusb-mtp).
