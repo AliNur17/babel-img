@@ -99,6 +99,7 @@ The [Auto check workflow](.github/workflows/auto-check.yml) runs the same checke
 | 270,000 | 0 | 270,000 | 0.0% |
 | 280,000 | 0 | 280,000 | 0.0% |
 | 290,000 | 0 | 290,000 | 0.0% |
+| 300,000 | 0 | 300,000 | 0.0% |
 <!-- progress:end -->
 
 ## Credits
