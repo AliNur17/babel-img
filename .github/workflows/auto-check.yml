@@ -1,0 +1,34 @@
+# Runs Babel Swipe's Auto check headlessly, about 5h40m every 6 hours,
+# committing progress.json and the README progress table as it goes.
+name: Auto check
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to check for
+        default: "340"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-check # never two walks at once
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - run: node tools/auto-check.mjs
+        env:
+          MINUTES: ${{ inputs.minutes || '340' }}

@@ -50,6 +50,7 @@
   <button id="github"></button>
 </main>
 <script src="babel.js"></script>
+<script src="shared.js"></script>
 <script>
 const TOTAL = (BigInt(ALPHABET.length) ** BigInt(2 * FOLDERS)).toLocaleString(); // every 7-folder path: 3364^7 images
 
@@ -61,14 +62,20 @@ if (!localStorage.getItem("progressReset")) {
   localStorage.removeItem("history");
   localStorage.setItem("progressReset", "1");
 }
-// history: one char per image viewed, "1" liked / "0" disliked. likes: liked paths.
-let history = localStorage.getItem("history") || "";
-let likes = JSON.parse(localStorage.getItem("imageLikes") || "[]");
+// state: progress as in the repo's progress.json (see shared.js), shared with the GitHub Actions auto checker.
+let state = JSON.parse(localStorage.getItem("progress") || "null");
+if (!state) { // from the old one-char-per-image history ("1" liked, "0" passed)
+  const h = localStorage.getItem("history") || "";
+  state = { viewed: h.length, liked: 0, milestones: [], likes: JSON.parse(localStorage.getItem("imageLikes") || "[]") };
+  for (let i = 0; i < h.length; i++) if ((state.liked += h[i] === "1"), (i + 1) % MILESTONE === 0) state.milestones.push([i + 1, state.liked]);
+}
+const saveState = () => localStorage.setItem("progress", JSON.stringify(state));
+let last = ""; // this visit's last vote: "1" liked, "0" passed
 let path = "", folder = null, current = null, auto = false, autoRun = 0; // current: the shown image's bytes
 
 function next() {
-  // Walk the library in order: image n is the nth path, so history.length (liked + passed) is the bookmark.
-  const seed = seedAt(history.length);
+  // Walk the library in order: image n is the nth path, so the count viewed (liked + passed) is the bookmark.
+  const seed = seedAt(state.viewed);
   // shortcut: reads the words as bytes in platform order, which is little-endian on every browser platform
   const px = new Uint8Array(pixelWords(seed).buffer);
   for (let y = 0; y < H; y++) {
@@ -82,18 +89,17 @@ function next() {
   current = px;
   path = seed + "\\image.bmp";
   const label = document.getElementById("path");
-  label.textContent = `${history.length}_image.bmp`; // same number as VIEWED
+  label.textContent = `${state.viewed}_image.bmp`; // same number as VIEWED
   label.title = path; // likes.txt still records the full library path
 }
 
-const likedIn = h => h.split("1").length - 1;
-const rate = h => h.length ? 100 * likedIn(h) / h.length : 0;
+const rate = (liked, viewed) => viewed ? 100 * liked / viewed : 0;
 
 // Ticker tape: the quotes are repeated so each half is wider than the screen,
 // and the track slides left by half its width, so it wraps seamlessly.
 function drawTicker() {
-  const last = history.slice(-1), liked = likedIn(history), viewed = history.length;
-  const pct = rate(history), delta = pct - rate(history.slice(0, -1));
+  const { liked, viewed } = state;
+  const pct = rate(liked, viewed), delta = last ? pct - rate(liked - (last === "1"), viewed - 1) : 0;
   const move = (on, cls, text) => `<i class="${on ? cls : "flat"}">${on ? text : "—"}</i>`;
   const quotes =
     `<span>VIEWED<b>${viewed.toLocaleString()}/${TOTAL}</b>${move(viewed, "up", "▲ 1")}</span>` +
@@ -106,98 +112,91 @@ function drawTicker() {
   document.getElementById("ticker").setAttribute("aria-label", `${viewed} of ${TOTAL} images viewed, ${liked} liked, like rate ${pct.toFixed(1)}%`);
 }
 
-// README.md's progress section, between these markers, is rebuilt from history
-// at every MILESTONE images viewed (and whenever the folder is picked).
-const MILESTONE = 10000, START = "<!-- progress:start -->", END = "<!-- progress:end -->";
+// Syncs with the repo through the GitHub API. progress.json is merged both ways
+// (whoever has viewed further wins the walk, so the page jumps ahead after an
+// Actions run). With a fine-grained token (Contents: read and write, this repo
+// only) kept in this browser, this page's progress is also committed to
+// progress.json and README.md's table.
+const REPO = "AliNur17/babel-img", API = `https://api.github.com/repos/${REPO}/contents/`;
+const fromBase64 = c => new TextDecoder().decode(Uint8Array.from(atob(c.replace(/\s/g, "")), ch => ch.charCodeAt(0)));
+const toBase64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 
-function progressTable(h) {
-  const n = x => x.toLocaleString("en-US");
-  let rows = "", liked = 0;
-  for (let i = 1; i <= h.length; i++) {
-    liked += h[i - 1] === "1";
-    if (i % MILESTONE === 0) rows += `| ${n(i)} | ${n(liked)} | ${n(i - liked)} | ${(100 * liked / i).toFixed(1)}% |\n`;
+async function getFile(name, headers) {
+  const r = await fetch(API + name, { headers, cache: "no-store" });
+  if (r.status === 404) return { text: null };
+  if (!r.ok) throw new Error(`GitHub said ${r.status} reading ${name}`);
+  const { content, sha } = await r.json();
+  return { text: fromBase64(content), sha };
+}
+
+// Commits name as make(its current text) returns it; on a conflict it changed meanwhile, so redo.
+async function putFile(name, headers, make, message) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { text, sha } = await getFile(name, headers);
+    const updated = make(text);
+    if (updated === text) return;
+    const r = await fetch(API + name, { method: "PUT", headers, body: JSON.stringify({ message, sha, content: toBase64(updated) }) });
+    if (r.ok) return;
+    if (r.status !== 409 && r.status !== 422) throw new Error(`GitHub said ${r.status} writing ${name}`);
   }
-  return rows
-    ? "| Viewed | Liked | Passed | Like rate |\n|---:|---:|---:|---:|\n" + rows
-    : `No milestones yet: the first is at ${n(MILESTONE)} images viewed.\n`;
 }
-console.assert(progressTable("1".repeat(MILESTONE) + "0".repeat(MILESTONE)).endsWith("| 20,000 | 10,000 | 10,000 | 50.0% |\n"), "progress table");
 
-// Commits the rebuilt table straight to the repo's README.md through the GitHub API,
-// with a fine-grained token (Contents: read and write, this repo only) kept in this browser.
-const REPO = "AliNur17/babel-img";
-let pushing = null; // one commit at a time
+// Takes progress.json's text, merges it into state, and returns state as progress.json text.
+function adopt(text) {
+  const merged = mergeProgress(state, text && JSON.parse(text));
+  if (merged.viewed !== state.viewed || merged.likes.length !== state.likes.length) {
+    const jumped = merged.viewed !== state.viewed;
+    state = merged;
+    saveState();
+    if (jumped) { last = ""; next(); }
+    drawTicker();
+    if (folder) writeLikes().catch(e => console.warn("Could not write likes.txt:", e));
+  }
+  return JSON.stringify(state, null, 1) + "\n";
+}
 
-function pushProgress() {
+let syncing = Promise.resolve(); // one sync at a time
+function syncProgress(write = true) {
   const token = localStorage.getItem("githubToken");
-  if (!token) return Promise.resolve();
-  return pushing = (pushing || Promise.resolve()).then(async () => {
-    const url = `https://api.github.com/repos/${REPO}/contents/README.md`;
-    const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
-    for (let attempt = 0; attempt < 3; attempt++) { // 409: README changed meanwhile, so refetch
-      const got = await fetch(url, { headers, cache: "no-store" });
-      if (!got.ok) throw new Error(`GitHub said ${got.status} reading README.md`);
-      const { content, sha } = await got.json();
-      const text = new TextDecoder().decode(Uint8Array.from(atob(content.replace(/\s/g, "")), c => c.charCodeAt(0)));
-      const a = text.indexOf(START), b = text.indexOf(END);
-      if (a < 0 || b < a) throw new Error("README.md has no progress markers");
-      const updated = text.slice(0, a + START.length) + "\n" + progressTable(history) + text.slice(b);
-      if (updated === text) return;
-      const viewed = (history.length - history.length % MILESTONE).toLocaleString("en-US");
-      const put = await fetch(url, { method: "PUT", headers, body: JSON.stringify({
-        message: `docs: progress milestone at ${viewed} images viewed`, sha,
-        content: btoa(String.fromCharCode(...new TextEncoder().encode(updated))),
-      }) });
-      if (put.ok) return;
-      if (put.status !== 409) throw new Error(`GitHub said ${put.status} writing README.md`);
-    }
-  }).finally(() => { pushing = null; });
+  const headers = { Accept: "application/vnd.github+json", ...(token && { Authorization: `Bearer ${token}` }) };
+  const run = syncing.then(async () => {
+    if (!token || !write) return void adopt((await getFile("progress.json", headers)).text);
+    const message = `progress: ${state.viewed.toLocaleString("en-US")} images viewed in Babel Swipe`;
+    await putFile("progress.json", headers, adopt, message);
+    await putFile("README.md", headers, text => withProgress(text, state.milestones), message);
+  });
+  syncing = run.catch(() => {});
+  return run;
 }
+const syncLater = write => syncProgress(write).catch(e => console.warn("Could not sync progress:", e)); // retried at the next sync
 
 function showGithub() {
   const button = document.getElementById("github");
   const on = !!localStorage.getItem("githubToken");
   button.classList.toggle("off", !on);
-  button.textContent = on ? `Pushing README progress to ${REPO}` : "Not pushing progress: connect GitHub…";
+  button.textContent = on ? `Syncing progress with ${REPO}` : "Not pushing progress: connect GitHub…";
 }
 
 document.getElementById("github").onclick = () => {
   if (localStorage.getItem("githubToken")) {
-    if (confirm(`Stop pushing progress to ${REPO} and forget the token?`)) localStorage.removeItem("githubToken");
+    if (confirm(`Stop committing progress to ${REPO} and forget the token?`)) localStorage.removeItem("githubToken");
   } else {
     const token = prompt(`Paste a fine-grained GitHub token for ${REPO} with Contents: read and write.\nIt is kept only in this browser.`);
     if (!token) return;
     localStorage.setItem("githubToken", token.trim());
-    // Rebuilds every milestone from history, so ones passed while disconnected are caught up.
-    pushProgress().catch(e => { localStorage.removeItem("githubToken"); showGithub(); alert("Could not push progress: " + e.message); });
+    // Commits everything passed while disconnected.
+    syncProgress().catch(e => { localStorage.removeItem("githubToken"); showGithub(); alert("Could not push progress: " + e.message); });
   }
   showGithub();
 };
 
 async function writeLikes() {
   const file = await (await folder.getFileHandle("likes.txt", { create: true })).createWritable();
-  await file.write(likes.join("\r\n") + "\r\n");
+  await file.write(state.likes.join("\r\n") + "\r\n");
   await file.close();
 }
 
-// Auto check: an image is kept when it isn't plain noise. Neighbouring pixels
-// in noise are uncorrelated (|r| < 0.005 measured) and it doesn't compress
-// (ratio > 1.0); anything picture-like or repetitive fails one of the two.
-async function looksStructured(px) {
-  const ROW = W * 3;
-  let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
-  for (let y = 0; y < H; y += 8) {
-    for (let i = y * ROW, end = i + ROW - 3; i < end; i++) {
-      const a = px[i], b = px[i + 3]; // same channel, next pixel
-      n++; sx += a; sy += b; sxx += a * a; syy += b * b; sxy += a * b;
-    }
-  }
-  const mx = sx / n, my = sy / n, vx = sxx / n - mx * mx, vy = syy / n - my * my;
-  const corr = vx > 0 && vy > 0 ? (sxy / n - mx * my) / Math.sqrt(vx * vy) : 1; // flat: structured
-  const sample = px.subarray(0, 1 << 20);
-  const packed = await new Response(new Blob([sample]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
-  return Math.abs(corr) > 0.05 || packed.byteLength / sample.length < 0.97;
-}
+// The auto checker, looksStructured, is in shared.js.
 looksStructured(new Uint8Array(pixelWords("").buffer)).then(kept => console.assert(!kept, "noise was kept"));
 const gradient = new Uint8Array(W * 3 * H);
 for (let y = 0; y < H; y++) gradient.fill(y & 255, y * W * 3, (y + 1) * W * 3);
@@ -224,17 +223,18 @@ async function saveImage(n, px) {
 }
 
 function vote(liked) {
-  const n = history.length, px = current;
+  const n = state.viewed, px = current;
   // The flash starts on the next frame, after next() has drawn the new image, so it isn't cut short.
   document.getElementById(liked ? "yes" : "no").animate(
     [{ background: liked ? "#22c55e" : "#ef4444", color: "#fff", borderColor: "transparent", transform: "scale(1.12)" }, {}],
     { duration: 500, easing: "ease-out" });
-  history += liked ? "1" : "0";
-  if (liked) likes.push(path);
-  localStorage.setItem("history", history);
-  localStorage.setItem("imageLikes", JSON.stringify(likes));
+  last = liked ? "1" : "0";
+  state.viewed++;
+  if (liked) { state.liked++; state.likes.push(path); }
+  if (state.viewed % MILESTONE === 0) state.milestones.push([state.viewed, state.liked]);
+  saveState();
   if (liked && folder) writeLikes().catch(e => alert("Could not write likes.txt: " + e.message));
-  if (history.length % MILESTONE === 0) pushProgress().catch(e => console.warn("Could not push progress:", e)); // retried at the next milestone or load
+  if (liked || state.viewed % MILESTONE === 0) syncLater();
   drawTicker();
   next();
   if (auto && liked && folder) return saveImage(n, px);
@@ -304,7 +304,7 @@ function resumeSavedFolder() {
 document.getElementById("save").onclick = async () => {
   if (!window.showDirectoryPicker) { // Firefox/Safari: download instead
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([likes.join("\r\n") + "\r\n"], { type: "text/plain" }));
+    a.href = URL.createObjectURL(new Blob([state.likes.join("\r\n") + "\r\n"], { type: "text/plain" }));
     a.download = "likes.txt";
     a.click();
     return;
@@ -335,7 +335,8 @@ addEventListener("keydown", e => {
 addEventListener("resize", drawTicker);
 showFolder();
 showGithub();
-pushProgress().catch(e => console.warn("Could not push progress:", e)); // catch up on load
+syncLater(); // catch up on load
+setInterval(() => syncLater(false), 10 * 60e3); // pick up an Actions run's progress while open
 drawTicker();
 next();
 </script>

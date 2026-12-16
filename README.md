@@ -55,11 +55,15 @@ The page and `babel.exe` generate byte-identical images from the same path.
 
 The page remembers the folder between visits; Edge may ask you to allow access again with one click.
 
-Every 10,000 images viewed, the page commits the progress table below straight to this repo on GitHub, catching up on any milestones passed while it wasn't connected. To connect it, click **connect GitHub** under the image and paste a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to this repository with **Contents: Read and write**. The token stays in that browser only. Run `git pull` to bring the table into your clone.
+Progress (images viewed, likes and the milestones in the table below) is kept in [`progress.json`](progress.json) in this repo and shared with the headless auto check. The page reads it on load and every 10 minutes, jumping ahead if the auto check has viewed further. To let the page commit its own progress too (at each like and each 10,000 images viewed), click **connect GitHub** under the image and paste a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to this repository with **Contents: Read and write**. The token stays in that browser only. Run `git pull` to bring progress into your clone.
 
 ### Auto check
 
 The **Manual | Auto check** switch under the buttons hands swiping over to a quick checker in the page. It swipes left on images that are plain random noise and right on anything with structure, at about 6 images a second, until you switch back to Manual. An image counts as noise when neighbouring pixels are uncorrelated and it doesn't compress. Kept images are saved to `saved_images\<n>_image.bmp` in the chosen folder, the same file `babel mount` serves. Every image here comes from a random-number generator, so expect it to swipe left essentially forever.
+
+### Headless auto check
+
+The [Auto check workflow](.github/workflows/auto-check.yml) runs the same checker on GitHub Actions without the page open: every 6 hours it checks for about 5 hours 40 minutes (around 150,000 images), continuing from `progress.json` and committing it with the README table at each milestone. Kept images are recorded by path in `progress.json`'s `likes`, not saved as files; open one with `babel mount` as above. Start a run by hand from the repo's **Actions** tab with **Run workflow**.
 
 ## Progress
 
