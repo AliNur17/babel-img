@@ -53,11 +53,9 @@ start 'C:\Babel\RH\%7\XD\image.bmp'
 
 The page and `babel.exe` generate byte-identical images from the same path.
 
-Every 10,000 images viewed, the page also rebuilds the progress table below in the chosen folder's `README.md`, catching up on any milestones passed while no folder was chosen. The page remembers the folder between visits; Edge may ask you to allow access again with one click. To publish each milestone on GitHub as it happens, leave this running in a terminal; it commits and pushes `README.md` whenever only its progress table has changed:
+The page remembers the folder between visits; Edge may ask you to allow access again with one click.
 
-```powershell
-powershell -File tools\push-progress.ps1
-```
+Every 10,000 images viewed, the page commits the progress table below straight to this repo on GitHub, catching up on any milestones passed while it wasn't connected. To connect it, click **connect GitHub** under the image and paste a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to this repository with **Contents: Read and write**. The token stays in that browser only. Run `git pull` to bring the table into your clone.
 
 ### Auto check
 
