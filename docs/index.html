@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Babel Swipe</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 14px system-ui, sans-serif; background: #fafafa; color: #222; }
+  #seen { position: fixed; top: 12px; left: 12px; display: grid; grid-template-columns: repeat(10, 10px); gap: 2px; }
+  #seen i { width: 10px; height: 10px; background: #ccc; }
+  #seen i.on { background: #2c2; }
+  main { text-align: center; }
+  canvas { width: min(320px, 80vw); aspect-ratio: 1; image-rendering: pixelated; border-radius: 8px; box-shadow: 0 2px 12px #0002; }
+  code { display: block; width: min(320px, 80vw); margin: 10px auto; max-height: 3.6em; overflow: auto; word-break: break-all; font-size: 11px; color: #888; }
+  button { font-size: 20px; width: 64px; height: 48px; margin: 0 12px; border: 1px solid #ddd; border-radius: 24px; background: #fff; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="seen" aria-label="Images viewed"></div>
+<main>
+  <canvas id="img" width="16" height="16" role="img" aria-label="Image generated from a Library of Babel file"></canvas>
+  <code id="path"></code>
+  <button id="no" aria-label="Dislike (left arrow)">✕</button>
+  <button id="yes" aria-label="Like (right arrow)">♥</button>
+</main>
+<script>
+// Same layout as src/babel.c: a folder path is a bijective base-3364 number,
+// the file's bytes are that number in bijective base 256, least significant first.
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'()+,-;=@[]^_`{}~";
+const DIRS = BigInt(ALPHABET.length ** 2);
+const SIDE = 16, PIXELS = SIDE * SIDE;
+
+function bytesOf(names) {
+  let n = 0n;
+  for (const s of names) n = n * DIRS + BigInt(ALPHABET.indexOf(s[0]) * ALPHABET.length + ALPHABET.indexOf(s[1]) + 1);
+  const out = [];
+  while (n) { n--; out.push(Number(n & 255n)); n >>= 8n; }
+  return out;
+}
+console.assert(String.fromCharCode(...bytesOf(["RH", "%7", "XD", "_4"])) === "Hello!", "mapping differs from babel.exe");
+
+const canvas = document.getElementById("img"), ctx = canvas.getContext("2d");
+const seen = document.getElementById("seen");
+let viewed = 0, likes = 0;
+
+function next() {
+  // ~525 folders ≈ 768 bytes: one RGB byte triple per pixel.
+  const names = Array.from({ length: 525 }, () => ALPHABET[Math.random() * ALPHABET.length | 0] + ALPHABET[Math.random() * ALPHABET.length | 0]);
+  const bytes = bytesOf(names);
+  const img = ctx.createImageData(SIDE, SIDE);
+  for (let p = 0; p < PIXELS; p++) {
+    img.data.set([bytes[3 * p] ?? 0, bytes[3 * p + 1] ?? 0, bytes[3 * p + 2] ?? 0, 255], 4 * p);
+  }
+  ctx.putImageData(img, 0, 0);
+  document.getElementById("path").textContent = names.join("\\") + "\\file";
+}
+
+function rate(liked) {
+  likes += liked;
+  if (viewed === seen.children.length) addCubes();
+  seen.children[viewed++].className = "on";
+  seen.title = `${viewed} viewed, ${likes} liked`;
+  next();
+}
+
+document.getElementById("no").onclick = () => rate(false);
+document.getElementById("yes").onclick = () => rate(true);
+addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") rate(false);
+  if (e.key === "ArrowRight") rate(true);
+});
+const addCubes = () => seen.insertAdjacentHTML("beforeend", "<i></i>".repeat(100));
+addCubes();
+next();
+</script>
+</body>
+</html>
