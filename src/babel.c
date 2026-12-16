@@ -1,12 +1,11 @@
 /*
- * babel - an infinite Library of Babel folder for Windows.
+ * babel - an infinite Library of Babel folder of images for Windows.
  *
  *   babel mount <folder>   project the library into <folder> (Ctrl+C to stop)
- *   babel path <file>      print where <file> lives inside the library
  *
- * Every folder holds 3364 two-character subfolders and one file named "file".
- * The path of folders leading to a "file" spells out its contents, and every
- * possible byte sequence appears at exactly one path.
+ * Every folder holds 3364 two-character subfolders and one image.bmp, a
+ * 1280x1720 bitmap whose pixels are generated from the folder's path.
+ * docs/index.html generates the same images in the browser.
  *
  * The library is served through the Windows Projected File System (ProjFS).
  * ProjectedFSLib.dll is loaded at runtime, so this file needs no Windows SDK
@@ -39,8 +38,14 @@ static const wchar_t ALPHABET[] =
 #define ALPHABET_LENGTH ((int)(sizeof(ALPHABET) / sizeof(wchar_t) - 1))
 #define NAME_LENGTH 2
 #define DIR_COUNT (ALPHABET_LENGTH * ALPHABET_LENGTH) /* subfolders per folder */
-#define ENTRY_COUNT (DIR_COUNT + 1)                   /* plus "file" */
-#define FILE_NAME L"file"
+#define ENTRY_COUNT (DIR_COUNT + 1)                   /* plus the image */
+#define FILE_NAME L"image.bmp"
+
+#define IMAGE_WIDTH 1280
+#define IMAGE_HEIGHT 1720
+#define HEADER_SIZE 54
+#define PIXEL_BYTES (IMAGE_WIDTH * 3 * IMAGE_HEIGHT) /* rows are 4-byte aligned already */
+#define IMAGE_SIZE (HEADER_SIZE + PIXEL_BYTES)
 
 static int alphabet_index(wchar_t c) {
   c = towupper(c);
@@ -48,102 +53,6 @@ static int alphabet_index(wchar_t c) {
     if (ALPHABET[i] == c) return i;
   }
   return -1;
-}
-
-/* Unsigned big number, little-endian base 256. */
-typedef struct {
-  uint8_t *d;
-  size_t len, cap;
-} bignum;
-
-static void bn_push(bignum *n, uint8_t v) {
-  if (n->len == n->cap) {
-    n->cap = n->cap ? n->cap * 2 : 16;
-    n->d = realloc(n->d, n->cap);
-    if (!n->d) abort();
-  }
-  n->d[n->len++] = v;
-}
-
-/* n = n * m + a */
-static void bn_mul_add(bignum *n, uint32_t m, uint32_t a) {
-  uint32_t carry = a;
-  for (size_t i = 0; i < n->len; i++) {
-    uint32_t v = n->d[i] * m + carry;
-    n->d[i] = (uint8_t)v;
-    carry = v >> 8;
-  }
-  for (; carry; carry >>= 8) bn_push(n, (uint8_t)carry);
-}
-
-static void bn_trim(bignum *n, size_t floor) {
-  while (n->len > floor && n->d[n->len - 1] == 0) n->len--;
-}
-
-/*
- * A folder path is a number in bijective base DIR_COUNT (one digit per
- * folder, first folder most significant). The file's bytes are the same
- * number in bijective base 256, least significant byte first. Bijective
- * numerals have no zero digit, so leading zero bytes and empty files survive
- * the round trip.
- */
-static void dirs_to_bytes(const int *dirs, size_t count, bignum *out) {
-  bignum n = {0};
-  for (size_t i = 0; i < count; i++) bn_mul_add(&n, DIR_COUNT, dirs[i] + 1);
-
-  out->len = 0;
-  size_t s = 0; /* n is n.d[s..len) */
-  bn_trim(&n, s);
-  while (s < n.len) {
-    size_t i = s;
-    while (n.d[i] == 0) n.d[i++] = 0xFF; /* n -= 1 */
-    n.d[i]--;
-    bn_push(out, n.d[s++]); /* emit n % 256, then n /= 256 */
-    bn_trim(&n, s);
-  }
-  free(n.d);
-}
-
-/* The inverse: returns the folder indices, first folder first. */
-static int *bytes_to_dirs(const uint8_t *bytes, size_t size, size_t *count) {
-  bignum n = {0};
-  uint32_t carry = 0;
-  for (size_t i = 0; i < size; i++) {
-    uint32_t v = bytes[i] + 1u + carry;
-    bn_push(&n, (uint8_t)v);
-    carry = v >> 8;
-  }
-  if (carry) bn_push(&n, (uint8_t)carry);
-  bn_trim(&n, 0);
-
-  int *dirs = NULL;
-  size_t len = 0, cap = 0;
-  while (n.len) {
-    size_t i = 0;
-    while (n.d[i] == 0) n.d[i++] = 0xFF; /* n -= 1 */
-    n.d[i]--;
-    uint32_t rem = 0; /* n /= DIR_COUNT, keeping the remainder */
-    for (size_t j = n.len; j-- > 0;) {
-      uint32_t v = (rem << 8) | n.d[j];
-      n.d[j] = (uint8_t)(v / DIR_COUNT);
-      rem = v % DIR_COUNT;
-    }
-    bn_trim(&n, 0);
-    if (len == cap) {
-      cap = cap ? cap * 2 : 16;
-      dirs = realloc(dirs, cap * sizeof(int));
-      if (!dirs) abort();
-    }
-    dirs[len++] = (int)rem; /* least significant folder comes out first */
-  }
-  free(n.d);
-  for (size_t a = 0, b = len; a + 1 < b; a++, b--) {
-    int t = dirs[a];
-    dirs[a] = dirs[b - 1];
-    dirs[b - 1] = t;
-  }
-  *count = len;
-  return dirs;
 }
 
 static void dir_name(int index, wchar_t name[NAME_LENGTH + 1]) {
@@ -154,53 +63,92 @@ static void dir_name(int index, wchar_t name[NAME_LENGTH + 1]) {
   name[NAME_LENGTH] = 0;
 }
 
-/*
- * Parses a path relative to the library root, such as "AB\!x\file".
- * Fills in the folder indices and whether it ends at a "file", and, when
- * canon is given, writes the path with its names in their stored case.
- * Returns FALSE if no such entry exists.
- */
-static BOOL parse_path(const wchar_t *path, int **dirs, size_t *count,
-                       BOOL *is_file, wchar_t *canon) {
-  size_t path_len = wcslen(path);
-  *dirs = malloc((path_len / 2 + 1) * sizeof(int));
-  if (!*dirs) abort();
-  *count = 0;
-  *is_file = FALSE;
-  if (path_len == 0) return TRUE; /* the root */
+static void put32(uint8_t *p, uint32_t v) {
+  p[0] = (uint8_t)v;
+  p[1] = (uint8_t)(v >> 8);
+  p[2] = (uint8_t)(v >> 16);
+  p[3] = (uint8_t)(v >> 24);
+}
 
-  const wchar_t *p = path;
-  for (;;) {
+/*
+ * Writes the IMAGE_SIZE bytes of the image in the folder named by seed, such
+ * as "AB\!X" ("" at the root). The seed is hashed to 128 bits (cyrb128),
+ * which start an sfc32 generator; its 32-bit outputs, little-endian, are the
+ * bitmap's pixel bytes: bottom row first, blue-green-red. docs/index.html
+ * must stay in step with this.
+ */
+static void write_image(const wchar_t *seed, size_t seed_len, uint8_t *out) {
+  uint32_t h1 = 1779033703u, h2 = 3144134277u, h3 = 1013904242u, h4 = 2773480762u;
+  for (size_t i = 0; i < seed_len; i++) {
+    uint32_t k = seed[i];
+    h1 = h2 ^ (h1 ^ k) * 597399067u;
+    h2 = h3 ^ (h2 ^ k) * 2869860233u;
+    h3 = h4 ^ (h3 ^ k) * 951274213u;
+    h4 = h1 ^ (h4 ^ k) * 2716044179u;
+  }
+  h1 = (h3 ^ (h1 >> 18)) * 597399067u;
+  h2 = (h4 ^ (h2 >> 22)) * 2869860233u;
+  h3 = (h1 ^ (h3 >> 17)) * 951274213u;
+  h4 = (h2 ^ (h4 >> 19)) * 2716044179u;
+  h1 ^= h2 ^ h3 ^ h4;
+  h2 ^= h1;
+  h3 ^= h1;
+  h4 ^= h1;
+
+  memset(out, 0, HEADER_SIZE);
+  out[0] = 'B';
+  out[1] = 'M';
+  put32(out + 2, IMAGE_SIZE);
+  put32(out + 10, HEADER_SIZE);
+  put32(out + 14, 40); /* BITMAPINFOHEADER */
+  put32(out + 18, IMAGE_WIDTH);
+  put32(out + 22, IMAGE_HEIGHT);
+  out[26] = 1;  /* planes */
+  out[28] = 24; /* bits per pixel */
+  put32(out + 34, PIXEL_BYTES);
+  put32(out + 38, 2835); /* 72 dpi */
+  put32(out + 42, 2835);
+
+  uint32_t a = h1, b = h2, c = h3, d = h4;
+  for (size_t i = HEADER_SIZE; i < IMAGE_SIZE; i += 4) {
+    uint32_t t = a + b + d;
+    d++;
+    a = b ^ (b >> 9);
+    b = c + (c << 3);
+    c = ((c << 21) | (c >> 11)) + t;
+    put32(out + i, t);
+  }
+}
+
+/*
+ * Checks a path relative to the library root, such as "AB\!x\image.bmp",
+ * and writes it to canon (as long as path) with its names in their stored
+ * case. Returns FALSE if no such entry exists.
+ */
+static BOOL parse_path(const wchar_t *path, BOOL *is_file, wchar_t *canon) {
+  *is_file = FALSE;
+  canon[0] = 0;
+  for (const wchar_t *p = path; *path;) {
     const wchar_t *end = wcschr(p, L'\\');
     size_t n = end ? (size_t)(end - p) : wcslen(p);
-    wchar_t *out = canon ? canon + (p - path) : NULL;
+    wchar_t *out = canon + (p - path);
 
     if (!end && n == wcslen(FILE_NAME) && _wcsnicmp(p, FILE_NAME, n) == 0) {
-      if (out) wcscpy(out, FILE_NAME);
+      wcscpy(out, FILE_NAME);
       *is_file = TRUE;
       return TRUE;
     }
-    if (n != NAME_LENGTH) goto invalid;
-    int index = 0;
+    if (n != NAME_LENGTH) return FALSE;
     for (size_t i = 0; i < n; i++) {
       int c = alphabet_index(p[i]);
-      if (c < 0) goto invalid;
-      index = index * ALPHABET_LENGTH + c;
-      if (out) out[i] = ALPHABET[c];
+      if (c < 0) return FALSE;
+      out[i] = ALPHABET[c];
     }
-    (*dirs)[(*count)++] = index;
-    if (!end) {
-      if (out) out[n] = 0;
-      return TRUE;
-    }
-    if (out) out[n] = L'\\';
+    out[n] = end ? L'\\' : 0;
+    if (!end) break;
     p = end + 1;
   }
-
-invalid:
-  free(*dirs);
-  *dirs = NULL;
-  return FALSE;
+  return TRUE;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -312,27 +260,34 @@ static const GUID INSTANCE_ID = {
     0xa02190bd, 0x114b, 0x437e, {0x89, 0x2a, 0x81, 0x84, 0x7c, 0xed, 0x77, 0xf4}};
 
 /* Every folder lists the same names; ProjFS wants them in its sort order. */
-static wchar_t entry_names[ENTRY_COUNT][NAME_LENGTH + 3];
+static wchar_t entry_names[ENTRY_COUNT][NAME_LENGTH + 8];
 static LARGE_INTEGER mount_time;
 
 static int compare_names(const void *a, const void *b) {
   return prj.FileNameCompare((PCWSTR)a, (PCWSTR)b);
 }
 
-static void basic_info(PRJ_FILE_BASIC_INFO *info, BOOL is_file, INT64 size) {
+static void basic_info(PRJ_FILE_BASIC_INFO *info, BOOL is_file) {
   memset(info, 0, sizeof(*info));
   info->IsDirectory = !is_file;
-  info->FileSize = is_file ? size : 0;
+  info->FileSize = is_file ? IMAGE_SIZE : 0;
   info->CreationTime = info->LastAccessTime = mount_time;
   info->LastWriteTime = info->ChangeTime = mount_time;
   info->FileAttributes = is_file ? FILE_ATTRIBUTE_READONLY : FILE_ATTRIBUTE_DIRECTORY;
+}
+
+/* parse_path on a callback's path; returns the canonical path or NULL. */
+static wchar_t *callback_path(const PRJ_CALLBACK_DATA *cb, BOOL *is_file) {
+  wchar_t *canon = malloc((wcslen(cb->FilePathName) + 1) * sizeof(wchar_t));
+  if (canon && parse_path(cb->FilePathName, is_file, canon)) return canon;
+  free(canon);
+  return NULL;
 }
 
 typedef struct enumeration {
   GUID id;
   size_t next;       /* index into entry_names */
   wchar_t *pattern;  /* NULL until the first request */
-  INT64 file_size;   /* size of this folder's "file" */
   struct enumeration *link;
 } enumeration;
 
@@ -348,20 +303,14 @@ static enumeration *find_enumeration(const GUID *id) {
 }
 
 static HRESULT CALLBACK start_enumeration(const PRJ_CALLBACK_DATA *cb, const GUID *id) {
-  int *dirs;
-  size_t count;
   BOOL is_file;
-  if (!parse_path(cb->FilePathName, &dirs, &count, &is_file, NULL) || is_file)
-    return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-  bignum bytes = {0};
-  dirs_to_bytes(dirs, count, &bytes);
-  free(dirs);
-  free(bytes.d);
+  wchar_t *canon = callback_path(cb, &is_file);
+  free(canon);
+  if (!canon || is_file) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
 
   enumeration *e = calloc(1, sizeof(*e));
   if (!e) return E_OUTOFMEMORY;
   e->id = *id;
-  e->file_size = (INT64)bytes.len;
   AcquireSRWLockExclusive(&enumerations_lock);
   e->link = enumerations;
   enumerations = e;
@@ -403,9 +352,8 @@ static HRESULT CALLBACK get_enumeration(const PRJ_CALLBACK_DATA *cb, const GUID 
   for (; e->next < ENTRY_COUNT; e->next++) {
     const wchar_t *name = entry_names[e->next];
     if (e->pattern[0] && !prj.FileNameMatch(name, e->pattern)) continue;
-    BOOL is_file = wcscmp(name, FILE_NAME) == 0;
     PRJ_FILE_BASIC_INFO info;
-    basic_info(&info, is_file, e->file_size);
+    basic_info(&info, wcscmp(name, FILE_NAME) == 0);
     HRESULT hr = prj.FillDirEntryBuffer(name, &info, buffer);
     if (hr == HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)) break; /* resume here */
     if (FAILED(hr)) return hr;
@@ -414,55 +362,42 @@ static HRESULT CALLBACK get_enumeration(const PRJ_CALLBACK_DATA *cb, const GUID 
 }
 
 static HRESULT CALLBACK get_placeholder_info(const PRJ_CALLBACK_DATA *cb) {
-  int *dirs;
-  size_t count;
   BOOL is_file;
-  wchar_t *canon = malloc((wcslen(cb->FilePathName) + 1) * sizeof(wchar_t));
-  if (!canon) return E_OUTOFMEMORY;
-  if (!parse_path(cb->FilePathName, &dirs, &count, &is_file, canon)) {
-    free(canon);
-    return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-  }
-  bignum bytes = {0};
-  if (is_file) dirs_to_bytes(dirs, count, &bytes);
-
+  wchar_t *canon = callback_path(cb, &is_file);
+  if (!canon) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
   PRJ_PLACEHOLDER_INFO info;
   memset(&info, 0, sizeof(info));
-  basic_info(&info.FileBasicInfo, is_file, (INT64)bytes.len);
+  basic_info(&info.FileBasicInfo, is_file);
   HRESULT hr = prj.WritePlaceholderInfo(cb->NamespaceVirtualizationContext, canon, &info,
                                         sizeof(info));
-  free(bytes.d);
-  free(dirs);
   free(canon);
   return hr;
 }
 
 static HRESULT CALLBACK get_file_data(const PRJ_CALLBACK_DATA *cb, UINT64 offset,
                                       UINT32 length) {
-  int *dirs;
-  size_t count;
   BOOL is_file;
-  if (!parse_path(cb->FilePathName, &dirs, &count, &is_file, NULL) || !is_file) {
-    free(dirs);
+  wchar_t *canon = callback_path(cb, &is_file);
+  if (!canon || !is_file || offset > IMAGE_SIZE || length > IMAGE_SIZE - offset) {
+    free(canon);
     return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
   }
-  bignum bytes = {0};
-  dirs_to_bytes(dirs, count, &bytes);
-  free(dirs);
+  /* The seed is the folder part: "AB\CD\image.bmp" -> "AB\CD", "image.bmp" -> "". */
+  size_t len = wcslen(canon), file_len = wcslen(FILE_NAME);
+  size_t seed_len = len > file_len ? len - file_len - 1 : 0;
 
-  HRESULT hr = E_INVALIDARG;
-  if (offset <= bytes.len && length <= bytes.len - offset) {
-    void *buffer = prj.AllocateAlignedBuffer(cb->NamespaceVirtualizationContext, length);
-    if (!buffer) {
-      hr = E_OUTOFMEMORY;
-    } else {
-      if (length) memcpy(buffer, bytes.d + offset, length);
-      hr = prj.WriteFileData(cb->NamespaceVirtualizationContext, &cb->DataStreamId,
-                             buffer, offset, length);
-      prj.FreeAlignedBuffer(buffer);
-    }
+  HRESULT hr = E_OUTOFMEMORY;
+  uint8_t *image = malloc(IMAGE_SIZE);
+  void *buffer = prj.AllocateAlignedBuffer(cb->NamespaceVirtualizationContext, length);
+  if (image && buffer) {
+    write_image(canon, seed_len, image);
+    memcpy(buffer, image + offset, length);
+    hr = prj.WriteFileData(cb->NamespaceVirtualizationContext, &cb->DataStreamId, buffer,
+                           offset, length);
   }
-  free(bytes.d);
+  if (buffer) prj.FreeAlignedBuffer(buffer);
+  free(image);
+  free(canon);
   return hr;
 }
 
@@ -533,53 +468,12 @@ static int mount(const wchar_t *folder) {
   return 0;
 }
 
-/* ------------------------------------------------------------------------ */
-/* Finding a file's path                                                    */
-/* ------------------------------------------------------------------------ */
-
-static int find_path(const wchar_t *file) {
-  FILE *f = _wfopen(file, L"rb");
-  if (!f) {
-    fwprintf(stderr, L"Could not open %ls.\n", file);
-    return 1;
-  }
-  uint8_t *data = NULL;
-  size_t size = 0, cap = 0, got;
-  do {
-    if (size == cap) {
-      cap = cap ? cap * 2 : 4096;
-      data = realloc(data, cap);
-      if (!data) abort();
-    }
-    got = fread(data + size, 1, cap - size, f);
-    size += got;
-  } while (got);
-  fclose(f);
-
-  size_t count;
-  int *dirs = bytes_to_dirs(data, size, &count);
-  for (size_t i = 0; i < count; i++) {
-    wchar_t name[NAME_LENGTH + 1];
-    dir_name(dirs[i], name);
-    wprintf(L"%ls\\", name);
-  }
-  wprintf(L"%ls\n", FILE_NAME);
-  free(dirs);
-  free(data);
-  return 0;
-}
-
 static int usage(void) {
-  fwprintf(stderr,
-           L"usage:\n"
-           L"  babel mount <folder>   open the library in <folder> (Ctrl+C to close)\n"
-           L"  babel path <file>      print where <file> is inside the library\n");
+  fwprintf(stderr, L"usage: babel mount <folder>   open the library in <folder> (Ctrl+C to close)\n");
   return 2;
 }
 
 int wmain(int argc, wchar_t **argv) {
-  if (argc != 3) return usage();
-  if (wcscmp(argv[1], L"mount") == 0) return mount(argv[2]);
-  if (wcscmp(argv[1], L"path") == 0) return find_path(argv[2]);
+  if (argc == 3 && wcscmp(argv[1], L"mount") == 0) return mount(argv[2]);
   return usage();
 }

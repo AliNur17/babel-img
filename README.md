@@ -1,10 +1,10 @@
 ## About
 
-This project turns a folder on your Windows PC into an infinite filesystem inspired by the [digital Library of Babel](https://libraryofbabel.info/).
+This project turns a folder on your Windows PC into an infinite gallery inspired by the [digital Library of Babel](https://libraryofbabel.info/).
 
-Every folder holds 3364 two-character subfolders and a single file named `file`. The path you take to reach a `file` decides its contents, and every possible file exists at exactly one path.
+Every folder holds 3364 two-character subfolders and a single `image.bmp`, a 1280×1720 picture. The folder names along the path are the image's seed: the same path always gives the same image, so a short path like `RH\%7\XD\image.bmp` is enough to find a picture again.
 
-It uses the Windows [Projected File System](https://learn.microsoft.com/en-us/windows/win32/projfs/projected-file-system) (ProjFS), so folders and files are generated on demand as Explorer opens them.
+It uses the Windows [Projected File System](https://learn.microsoft.com/en-us/windows/win32/projfs/projected-file-system) (ProjFS), so folders and images are generated on demand as Explorer opens them.
 
 ## Requirements
 
@@ -41,21 +41,17 @@ Open `C:\Babel` in Explorer and explore. Press Ctrl+C in the terminal to close t
 
 Windows keeps the folders and files you have opened as a cache inside the folder. To reset it, close the library and delete the folder.
 
-## Finding specific files
+## Babel Swipe
+
+[`docs/index.html`](docs/index.html) is a web page, servable with GitHub Pages, that shows random images from the library. Press → to like an image and ← to pass on it. The ticker across the top keeps count, and your likes are saved in the browser.
+
+Click **Save likes.txt to folder…** and choose a folder (your clone of this repo, for example) to keep a `likes.txt` there with the path of every image you liked. To open one, mount the library and append the path to the folder you mounted:
 
 ```powershell
-babel path C:\path\to\some.txt
+start 'C:\Babel\RH\%7\XD\image.bmp'
 ```
 
-This prints the file's location inside the library. A file containing `Hello!`, for example, is at `RH\%7\XD\_4\file`. Join it to the folder you mounted and compare the two files:
-
-Use single quotes in PowerShell, because folder names can contain characters such as `` ` `` and `$`.
-
-```powershell
-fc.exe /b C:\path\to\some.txt 'C:\Babel\RH\%7\XD\_4\file'
-```
-
-Each folder level encodes about 1.5 bytes, so paths grow quickly. Paths over 260 characters (files over roughly 100 bytes) need [long path support](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation) turned on, and Explorer still can't open them. Use PowerShell or `cmd` for those.
+The page and `babel.exe` generate byte-identical images from the same path.
 
 ## Credits
 
