@@ -19,10 +19,17 @@
   @keyframes flash { from { color: #fde047; text-shadow: 0 0 8px #fde04799; } }
   @media (prefers-reduced-motion: reduce) { #track { animation: none; } }
   main { text-align: center; padding: 12px; }
-  canvas { display: block; height: min(1720px, calc(100vh - 210px)); aspect-ratio: 1280 / 1720; margin: auto; border-radius: 8px; box-shadow: 0 2px 12px #0002; }
+  canvas { display: block; height: min(1720px, calc(100vh - 240px)); aspect-ratio: 1280 / 1720; margin: auto; border-radius: 8px; box-shadow: 0 2px 12px #0002; }
   code { display: block; margin: 10px auto; font-size: 12px; color: #888; }
-  button { font-size: 20px; width: 64px; height: 48px; margin: 0 12px; border: 1px solid #ddd; border-radius: 24px; background: #fff; cursor: pointer; }
-  #save { display: block; margin: 10px auto 0; font-size: 12px; width: auto; height: auto; padding: 4px 12px; color: #555; }
+  button { cursor: pointer; background: #fff; font: inherit; }
+  button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 3px; }
+  .vote { width: 72px; height: 72px; margin: 4px 18px; border: 2px solid; border-radius: 50%; font-size: 26px; line-height: 1; box-shadow: 0 2px 8px #0001; transition: transform .12s, box-shadow .2s; }
+  .vote small { display: block; margin-top: 4px; font-size: 11px; color: #9ca3af; }
+  .vote:hover { transform: translateY(-2px); box-shadow: 0 6px 16px #0002; }
+  .vote:active { transform: scale(.94); }
+  #no { color: #ef4444; border-color: #fecaca; }
+  #yes { color: #22c55e; border-color: #bbf7d0; }
+  #save { display: block; margin: 12px auto 0; padding: 4px 12px; font-size: 12px; color: #555; border: 1px solid #ddd; border-radius: 12px; }
 </style>
 </head>
 <body>
@@ -30,8 +37,8 @@
 <main>
   <canvas id="img" width="1280" height="1720" role="img" aria-label="Image generated from a Library of Babel folder name"></canvas>
   <code id="path"></code>
-  <button id="no" aria-label="Dislike (left arrow)">✕</button>
-  <button id="yes" aria-label="Like (right arrow)">♥</button>
+  <button id="no" class="vote" aria-label="Dislike (left arrow)">✕<small>←</small></button>
+  <button id="yes" class="vote" aria-label="Like (right arrow)">♥<small>→</small></button>
   <button id="save">Save likes.txt to folder…</button>
 </main>
 <script>
@@ -75,7 +82,7 @@ const track = document.getElementById("track");
 // history: one char per image viewed, "1" liked / "0" disliked. likes: liked paths.
 let history = localStorage.getItem("history") || "";
 let likes = JSON.parse(localStorage.getItem("imageLikes") || "[]");
-let path = "", folder = null;
+let path = "", folder = null, session = 0; // session: images viewed since the page loaded
 
 function next() {
   const names = Array.from({ length: FOLDERS }, () => ALPHABET[Math.random() * ALPHABET.length | 0] + ALPHABET[Math.random() * ALPHABET.length | 0]);
@@ -102,14 +109,14 @@ function drawTicker() {
   const pct = rate(history), delta = pct - rate(history.slice(0, -1));
   const move = (on, cls, text) => `<i class="${on ? cls : "flat"}">${on ? text : "—"}</i>`;
   const quotes =
-    `<span>VIEWED<b>${viewed.toLocaleString()}</b>${move(viewed, "up", "▲ 1")}</span>` +
+    `<span>VIEWED<b>${session.toLocaleString()}/${viewed.toLocaleString()}</b>${move(viewed, "up", "▲ 1")}</span>` +
     `<span>LIKED<b>${liked.toLocaleString()}</b>${move(last === "1", "up", "▲ 1")}</span>` +
     `<span>PASSED<b>${(viewed - liked).toLocaleString()}</b>${move(last === "0", "down", "▼ 1")}</span>` +
     `<span>LIKE RATE<b>${pct.toFixed(1)}%</b>${move(viewed > 1 && delta, delta > 0 ? "up" : "down", `${delta > 0 ? "▲" : "▼"} ${Math.abs(delta).toFixed(2)}`)}</span>` +
     `<span>LAST<b>${last === "1" ? "♥ LIKE" : last === "0" ? "✕ PASS" : "—"}</b></span>`;
   const half = quotes.repeat(Math.ceil(innerWidth / 700) + 1);
   track.innerHTML = half + half;
-  document.getElementById("ticker").setAttribute("aria-label", `${viewed} viewed, ${liked} liked, like rate ${pct.toFixed(1)}%`);
+  document.getElementById("ticker").setAttribute("aria-label", `${session} viewed this visit, ${viewed} in total, ${liked} liked, like rate ${pct.toFixed(1)}%`);
 }
 
 async function writeLikes() {
@@ -119,6 +126,11 @@ async function writeLikes() {
 }
 
 function vote(liked) {
+  // The flash starts on the next frame, after next() has drawn the new image, so it isn't cut short.
+  document.getElementById(liked ? "yes" : "no").animate(
+    [{ background: liked ? "#22c55e" : "#ef4444", color: "#fff", borderColor: "transparent", transform: "scale(1.12)" }, {}],
+    { duration: 500, easing: "ease-out" });
+  session++;
   history += liked ? "1" : "0";
   if (liked) likes.push(path);
   localStorage.setItem("history", history);
