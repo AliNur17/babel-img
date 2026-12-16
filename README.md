@@ -65,6 +65,7 @@ The **Manual | Auto check** switch under the buttons hands swiping over to a qui
 | Viewed | Liked | Passed | Like rate |
 |---:|---:|---:|---:|
 | 10,000 | 0 | 10,000 | 0.0% |
+| 20,000 | 0 | 20,000 | 0.0% |
 <!-- progress:end -->
 
 ## Credits
