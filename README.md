@@ -53,7 +53,11 @@ start 'C:\Babel\RH\%7\XD\image.bmp'
 
 The page and `babel.exe` generate byte-identical images from the same path.
 
-Every 10,000 images viewed, the page also rebuilds the progress table below in the chosen folder's `README.md`, catching up on any milestones passed while no folder was chosen. The page remembers the folder between visits; Edge may ask you to allow access again with one click. Commit and push the README to publish the table on GitHub.
+Every 10,000 images viewed, the page also rebuilds the progress table below in the chosen folder's `README.md`, catching up on any milestones passed while no folder was chosen. The page remembers the folder between visits; Edge may ask you to allow access again with one click. To publish each milestone on GitHub as it happens, leave this running in a terminal; it commits and pushes `README.md` whenever only its progress table has changed:
+
+```powershell
+powershell -File tools\push-progress.ps1
+```
 
 ### Auto check
 
