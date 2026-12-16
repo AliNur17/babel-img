@@ -5,30 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Babel Swipe</title>
 <style>
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 14px system-ui, sans-serif; background: #fafafa; color: #222; }
-  #seen { position: fixed; top: 12px; left: 12px; display: grid; grid-template-columns: repeat(10, 10px); gap: 2px; }
-  #seen i { width: 10px; height: 10px; background: #ccc; }
-  #seen i.on { background: #2c2; }
-  main { text-align: center; }
-  canvas { width: min(320px, 80vw); aspect-ratio: 1; image-rendering: pixelated; border-radius: 8px; box-shadow: 0 2px 12px #0002; }
-  code { display: block; width: min(320px, 80vw); margin: 10px auto; max-height: 3.6em; overflow: auto; word-break: break-all; font-size: 11px; color: #888; }
+  body { margin: 0; padding-top: 28px; min-height: 100vh; box-sizing: border-box; display: grid; place-items: center; font: 14px system-ui, sans-serif; background: #fafafa; color: #222; }
+  #seen { position: fixed; top: 0; left: 0; right: 0; height: 28px; display: flex; gap: 2px; align-items: center; padding: 0 8px; background: #111; overflow: hidden; }
+  #seen i { flex: none; width: 8px; height: 14px; border-radius: 2px; background: #333; transition: background .3s; }
+  #seen i.like { background: #22c55e; height: 18px; }
+  #seen i.dislike { background: #15803d; }
+  #seen i:last-of-type.like, #seen i:last-of-type.dislike { box-shadow: 0 0 6px #22c55e; }
+  main { text-align: center; padding: 12px; }
+  canvas { display: block; height: min(1720px, calc(100vh - 170px)); aspect-ratio: 1280 / 1720; margin: auto; image-rendering: pixelated; border-radius: 8px; box-shadow: 0 2px 12px #0002; }
+  code { display: block; width: min(480px, 80vw); margin: 10px auto; max-height: 3.6em; overflow: auto; word-break: break-all; font-size: 11px; color: #888; }
   button { font-size: 20px; width: 64px; height: 48px; margin: 0 12px; border: 1px solid #ddd; border-radius: 24px; background: #fff; cursor: pointer; }
+  #save { display: block; margin: 10px auto 0; font-size: 12px; width: auto; height: auto; padding: 4px 12px; color: #555; }
 </style>
 </head>
 <body>
-<div id="seen" aria-label="Images viewed"></div>
+<div id="seen" role="img"></div>
 <main>
-  <canvas id="img" width="16" height="16" role="img" aria-label="Image generated from a Library of Babel file"></canvas>
+  <canvas id="img" width="1280" height="1720" role="img" aria-label="Image generated from a Library of Babel file"></canvas>
   <code id="path"></code>
   <button id="no" aria-label="Dislike (left arrow)">✕</button>
   <button id="yes" aria-label="Like (right arrow)">♥</button>
+  <button id="save">Save likes.txt to folder…</button>
 </main>
 <script>
 // Same layout as src/babel.c: a folder path is a bijective base-3364 number,
 // the file's bytes are that number in bijective base 256, least significant first.
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'()+,-;=@[]^_`{}~";
 const DIRS = BigInt(ALPHABET.length ** 2);
-const SIDE = 16, PIXELS = SIDE * SIDE;
+// 32x43 RGB pixels, 40px each = 1280x1720. ~2820 folders keeps the path
+// (~8.5k chars) under Windows' 32,767-char long-path limit.
+const COLS = 32, ROWS = 43, CELL = 40, FOLDERS = 2820;
 
 function bytesOf(names) {
   let n = 0n;
@@ -39,38 +45,74 @@ function bytesOf(names) {
 }
 console.assert(String.fromCharCode(...bytesOf(["RH", "%7", "XD", "_4"])) === "Hello!", "mapping differs from babel.exe");
 
-const canvas = document.getElementById("img"), ctx = canvas.getContext("2d");
+const ctx = document.getElementById("img").getContext("2d");
 const seen = document.getElementById("seen");
-let viewed = 0, likes = 0;
+// history: one char per image viewed, "1" liked / "0" disliked. likes: liked paths.
+let history = localStorage.getItem("history") || "";
+let likes = JSON.parse(localStorage.getItem("likes") || "[]");
+let path = "", folder = null;
 
 function next() {
-  // ~525 folders ≈ 768 bytes: one RGB byte triple per pixel.
-  const names = Array.from({ length: 525 }, () => ALPHABET[Math.random() * ALPHABET.length | 0] + ALPHABET[Math.random() * ALPHABET.length | 0]);
+  const names = Array.from({ length: FOLDERS }, () => ALPHABET[Math.random() * ALPHABET.length | 0] + ALPHABET[Math.random() * ALPHABET.length | 0]);
   const bytes = bytesOf(names);
-  const img = ctx.createImageData(SIDE, SIDE);
-  for (let p = 0; p < PIXELS; p++) {
-    img.data.set([bytes[3 * p] ?? 0, bytes[3 * p + 1] ?? 0, bytes[3 * p + 2] ?? 0, 255], 4 * p);
+  for (let p = 0; p < COLS * ROWS; p++) {
+    ctx.fillStyle = `rgb(${bytes[3 * p] ?? 0},${bytes[3 * p + 1] ?? 0},${bytes[3 * p + 2] ?? 0})`;
+    ctx.fillRect(p % COLS * CELL, (p / COLS | 0) * CELL, CELL, CELL);
   }
-  ctx.putImageData(img, 0, 0);
-  document.getElementById("path").textContent = names.join("\\") + "\\file";
+  path = names.join("\\") + "\\file";
+  document.getElementById("path").textContent = path;
+}
+
+// Ticker strip: the latest images fill from the left, older ones scroll off.
+function drawStrip() {
+  const fit = Math.floor((innerWidth - 16) / 10);
+  const shown = history.slice(-fit);
+  seen.innerHTML = [...shown].map(c => `<i class="${c === "1" ? "like" : "dislike"}"></i>`).join("") + "<i></i>".repeat(fit - shown.length);
+  seen.setAttribute("aria-label", `${history.length} viewed, ${likes.length} liked`);
+}
+
+async function writeLikes() {
+  const file = await (await folder.getFileHandle("likes.txt", { create: true })).createWritable();
+  await file.write(likes.join("\r\n") + "\r\n");
+  await file.close();
 }
 
 function rate(liked) {
-  likes += liked;
-  if (viewed === seen.children.length) addCubes();
-  seen.children[viewed++].className = "on";
-  seen.title = `${viewed} viewed, ${likes} liked`;
+  history += liked ? "1" : "0";
+  if (liked) likes.push(path);
+  try {
+    localStorage.setItem("history", history);
+    localStorage.setItem("likes", JSON.stringify(likes));
+  } catch {
+    // shortcut: localStorage holds ~5MB (~600 likes at ~8.5k chars), move to IndexedDB if that's too few
+    alert("Browser storage is full, use the button below the image to save your likes to likes.txt.");
+  }
+  if (liked && folder) writeLikes().catch(e => alert("Could not write likes.txt: " + e.message));
+  drawStrip();
   next();
 }
 
+document.getElementById("save").onclick = async () => {
+  if (!window.showDirectoryPicker) { // Firefox/Safari: download instead
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([likes.join("\r\n") + "\r\n"], { type: "text/plain" }));
+    a.download = "likes.txt";
+    a.click();
+    return;
+  }
+  // shortcut: the folder is forgotten on reload, so pick it again each visit; keep the handle in IndexedDB if that gets tedious
+  folder = await showDirectoryPicker({ mode: "readwrite" });
+  await writeLikes();
+  document.getElementById("save").textContent = `Saving to ${folder.name}\\likes.txt`;
+};
 document.getElementById("no").onclick = () => rate(false);
 document.getElementById("yes").onclick = () => rate(true);
 addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") rate(false);
   if (e.key === "ArrowRight") rate(true);
 });
-const addCubes = () => seen.insertAdjacentHTML("beforeend", "<i></i>".repeat(100));
-addCubes();
+addEventListener("resize", drawStrip);
+drawStrip();
 next();
 </script>
 </body>
