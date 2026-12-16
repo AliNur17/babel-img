@@ -103,7 +103,9 @@ function next() {
   }
   ctx.putImageData(img, 0, 0);
   path = names.join("\\") + "\\image.bmp";
-  document.getElementById("path").textContent = path;
+  const label = document.getElementById("path");
+  label.textContent = `${history.length}_image.bmp`; // same number as VIEWED
+  label.title = path; // likes.txt still records the full library path
 }
 
 const rate = h => h.length ? 100 * [...h].filter(c => c === "1").length / h.length : 0;
