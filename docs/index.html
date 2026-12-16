@@ -46,7 +46,8 @@
 // with cyrb128 to seed sfc32, whose 32-bit outputs, little-endian, are the
 // 1280x1720 bitmap's pixel bytes, bottom row first, blue-green-red.
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'()+,-;=@[]^_`{}~";
-const W = 1280, H = 1720, FOLDERS = 7; // 3364^7 ≈ 2^82 images to draw from
+const W = 1280, H = 1720, FOLDERS = 7;
+const TOTAL = (BigInt(ALPHABET.length) ** BigInt(2 * FOLDERS)).toLocaleString(); // every 7-folder path: 3364^7 images
 
 function pixelWords(seed) {
   let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
@@ -109,14 +110,14 @@ function drawTicker() {
   const pct = rate(history), delta = pct - rate(history.slice(0, -1));
   const move = (on, cls, text) => `<i class="${on ? cls : "flat"}">${on ? text : "—"}</i>`;
   const quotes =
-    `<span>VIEWED<b>${session.toLocaleString()}/${viewed.toLocaleString()}</b>${move(viewed, "up", "▲ 1")}</span>` +
+    `<span>VIEWED<b>${session.toLocaleString()}/${TOTAL}</b>${move(viewed, "up", "▲ 1")}</span>` +
     `<span>LIKED<b>${liked.toLocaleString()}</b>${move(last === "1", "up", "▲ 1")}</span>` +
     `<span>PASSED<b>${(viewed - liked).toLocaleString()}</b>${move(last === "0", "down", "▼ 1")}</span>` +
     `<span>LIKE RATE<b>${pct.toFixed(1)}%</b>${move(viewed > 1 && delta, delta > 0 ? "up" : "down", `${delta > 0 ? "▲" : "▼"} ${Math.abs(delta).toFixed(2)}`)}</span>` +
     `<span>LAST<b>${last === "1" ? "♥ LIKE" : last === "0" ? "✕ PASS" : "—"}</b></span>`;
   const half = quotes.repeat(Math.ceil(innerWidth / 700) + 1);
   track.innerHTML = half + half;
-  document.getElementById("ticker").setAttribute("aria-label", `${session} viewed this visit, ${viewed} in total, ${liked} liked, like rate ${pct.toFixed(1)}%`);
+  document.getElementById("ticker").setAttribute("aria-label", `${session} viewed this visit of ${TOTAL} images, ${liked} liked, like rate ${pct.toFixed(1)}%`);
 }
 
 async function writeLikes() {
