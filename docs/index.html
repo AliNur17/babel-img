@@ -34,6 +34,7 @@
   #mode span { padding: 5px 14px; border-radius: 999px; color: #666; transition: background .2s, color .2s; }
   #mode[aria-checked="false"] span:first-child, #mode[aria-checked="true"] span:last-child { background: #111; color: #fff; }
   #save { display: block; margin: 12px auto 0; padding: 4px 12px; font-size: 12px; color: #555; border: 1px solid #ddd; border-radius: 12px; }
+  #save.off { color: #92400e; background: #fffbeb; border-color: #fcd34d; }
 </style>
 </head>
 <body>
@@ -44,7 +45,7 @@
   <button id="no" class="vote" aria-label="Dislike (left arrow)">✕<small>←</small></button>
   <button id="yes" class="vote" aria-label="Like (right arrow)">♥<small>→</small></button>
   <div><button id="mode" role="switch" aria-checked="false" aria-label="Auto check"><span>Manual</span><span>Auto check</span></button></div>
-  <button id="save">Save likes.txt and saved_images to folder…</button>
+  <button id="save"></button>
 </main>
 <script src="babel.js"></script>
 <script>
@@ -221,6 +222,47 @@ function setAuto(on) {
   if (on) runAuto();
 }
 
+// The chosen folder is kept in IndexedDB so it survives reloads; the browser
+// asks to allow access again once per visit, on the first click or key press.
+let savedFolder = null;
+
+async function folderStore(value) { // reads when value is undefined, writes otherwise
+  const db = await new Promise((ok, fail) => {
+    const r = indexedDB.open("babel", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => fail(r.error);
+  });
+  const store = db.transaction("kv", value === undefined ? "readonly" : "readwrite").objectStore("kv");
+  const req = value === undefined ? store.get("folder") : store.put(value, "folder");
+  return new Promise((ok, fail) => { req.onsuccess = () => ok(req.result); req.onerror = () => fail(req.error); });
+}
+
+function showFolder() {
+  const button = document.getElementById("save");
+  button.classList.toggle("off", !folder);
+  button.textContent = folder ? `Saving likes.txt, saved_images and README progress to ${folder.name}`
+    : savedFolder ? `Not saving: click to resume saving to ${savedFolder.name}`
+    : window.showDirectoryPicker ? "Not saving: choose your babel-usb folder…"
+    : "Download likes.txt";
+}
+
+async function useFolder(handle) {
+  folder = handle;
+  showFolder();
+  await writeLikes();
+  // Rebuilds every milestone from history, so ones passed while not saving are caught up.
+  await writeProgress().catch(e => alert(`README.md progress won't be updated here (${e.message}). Pick your babel-usb clone for that.`));
+}
+
+let resuming = null; // one permission prompt at a time
+function resumeSavedFolder() {
+  if (folder || !savedFolder) return Promise.resolve();
+  return resuming ??= savedFolder.requestPermission({ mode: "readwrite" })
+    .then(state => state === "granted" && useFolder(savedFolder))
+    .finally(() => { resuming = null; });
+}
+
 document.getElementById("save").onclick = async () => {
   if (!window.showDirectoryPicker) { // Firefox/Safari: download instead
     const a = document.createElement("a");
@@ -229,12 +271,21 @@ document.getElementById("save").onclick = async () => {
     a.click();
     return;
   }
-  // shortcut: the folder is forgotten on reload, so pick it again each visit; keep the handle in IndexedDB if that gets tedious
-  folder = await showDirectoryPicker({ mode: "readwrite" });
-  await writeLikes();
-  await writeProgress().catch(e => alert(`README.md progress won't be updated here (${e.message}). Pick your babel-usb clone for that.`));
-  document.getElementById("save").textContent = `Saving to ${folder.name}`;
+  if (savedFolder && !folder) return resumeSavedFolder();
+  savedFolder = await showDirectoryPicker({ mode: "readwrite" });
+  await folderStore(savedFolder);
+  await useFolder(savedFolder);
 };
+if (window.showDirectoryPicker) {
+  folderStore().then(async handle => {
+    if (!handle) return;
+    savedFolder = handle;
+    showFolder();
+    // "Allow on every visit" grants access without asking again.
+    if (await handle.queryPermission({ mode: "readwrite" }) === "granted") await useFolder(handle);
+  }).catch(e => console.warn("Could not restore the folder:", e));
+  for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => resumeSavedFolder().catch(() => {}), { once: true });
+}
 document.getElementById("mode").onclick = () => setAuto(!auto);
 document.getElementById("no").onclick = () => vote(false);
 document.getElementById("yes").onclick = () => vote(true);
@@ -244,6 +295,7 @@ addEventListener("keydown", e => {
   if (e.key === "ArrowRight") vote(true);
 });
 addEventListener("resize", drawTicker);
+showFolder();
 drawTicker();
 next();
 </script>

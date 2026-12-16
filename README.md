@@ -45,7 +45,7 @@ Windows keeps the folders and files you have opened as a cache inside the folder
 
 [`docs/index.html`](docs/index.html) is a web page, servable with GitHub Pages, that shows random images from the library. Press → to like an image and ← to pass on it. The ticker across the top keeps count, and your likes are saved in the browser.
 
-Click **Save likes.txt and saved_images to folder…** and choose a folder (your clone of this repo, for example) to keep a `likes.txt` there with the path of every image you liked. To open one, mount the library and append the path to the folder you mounted:
+Click the folder button under the image (amber while nothing is being saved) and choose your clone of this repo to keep a `likes.txt` there with the path of every image you liked. To open one, mount the library and append the path to the folder you mounted:
 
 ```powershell
 start 'C:\Babel\RH\%7\XD\image.bmp'
@@ -53,7 +53,7 @@ start 'C:\Babel\RH\%7\XD\image.bmp'
 
 The page and `babel.exe` generate byte-identical images from the same path.
 
-Every 10,000 images viewed, the page also rebuilds the progress table below in the chosen folder's `README.md`, so pick your clone of this repo, then commit and push the README to publish it.
+Every 10,000 images viewed, the page also rebuilds the progress table below in the chosen folder's `README.md`, catching up on any milestones passed while no folder was chosen. The page remembers the folder between visits; Edge may ask you to allow access again with one click. Commit and push the README to publish the table on GitHub.
 
 ### Auto check
 
