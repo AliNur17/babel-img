@@ -45,7 +45,7 @@ Windows keeps the folders and files you have opened as a cache inside the folder
 
 [`docs/index.html`](docs/index.html) is a web page, servable with GitHub Pages, that shows random images from the library. Press → to like an image and ← to pass on it. The ticker across the top keeps count, and your likes are saved in the browser.
 
-Click **Save likes.txt to folder…** and choose a folder (your clone of this repo, for example) to keep a `likes.txt` there with the path of every image you liked. To open one, mount the library and append the path to the folder you mounted:
+Click **Save likes.txt and saved_images to folder…** and choose a folder (your clone of this repo, for example) to keep a `likes.txt` there with the path of every image you liked. To open one, mount the library and append the path to the folder you mounted:
 
 ```powershell
 start 'C:\Babel\RH\%7\XD\image.bmp'
@@ -54,6 +54,10 @@ start 'C:\Babel\RH\%7\XD\image.bmp'
 The page and `babel.exe` generate byte-identical images from the same path.
 
 Every 10,000 images viewed, the page also rebuilds the progress table below in the chosen folder's `README.md`, so pick your clone of this repo, then commit and push the README to publish it.
+
+### Auto check
+
+The **Manual | Auto check** switch under the buttons hands swiping over to a quick checker in the page. It swipes left on images that are plain random noise and right on anything with structure, at about 6 images a second, until you switch back to Manual. An image counts as noise when neighbouring pixels are uncorrelated and it doesn't compress. Kept images are saved to `saved_images\<n>_image.bmp` in the chosen folder, the same file `babel mount` serves. Every image here comes from a random-number generator, so expect it to swipe left essentially forever.
 
 ## Progress
 
