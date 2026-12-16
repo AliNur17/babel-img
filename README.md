@@ -76,6 +76,7 @@ The [Auto check workflow](.github/workflows/auto-check.yml) runs the same checke
 | 40,000 | 0 | 40,000 | 0.0% |
 | 50,000 | 0 | 50,000 | 0.0% |
 | 60,000 | 0 | 60,000 | 0.0% |
+| 70,000 | 0 | 70,000 | 0.0% |
 <!-- progress:end -->
 
 ## Credits
